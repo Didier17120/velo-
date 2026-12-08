@@ -357,7 +357,8 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <div class="row"><label for="sVKm">Temps de passage<small>Annonce du temps, de la vitesse et de la moyenne</small></label><select id="sVKm"><option value="1">Tous les 1 km</option><option value="2">Tous les 2 km</option><option value="5">Tous les 5 km</option><option value="10">Tous les 10 km</option><option value="0">Jamais</option></select></div>
 <div class="row"><label for="sVMin">Point régulier<small>En plus, toutes les X minutes</small></label><select id="sVMin"><option value="0">Désactivé</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option></select></div>
 <div class="row"><label for="sVRate">Débit de la voix</label><select id="sVRate"><option value="0.9">Posé</option><option value="1">Normal</option><option value="1.15">Rapide</option></select></div>
-<div class="row"><label>Essayer la voix<small>Sur iPhone, vérifie que le bouton silencieux est désactivé</small></label><button type="button" id="bVTest" style="background:var(--bg);border:1px solid var(--line)">Tester</button></div>
+<div class="row"><label>Essayer la voix<small>Monte le volume multimédia avant de tester</small></label><button type="button" id="bVTest" style="background:var(--bg);border:1px solid var(--line)">Tester</button></div>
+<p class="hint" id="vMsg" style="margin:-2px 4px 10px"></p>
 <div class="row"><label for="sWake">Garder l'écran allumé<small>Pendant l'enregistrement, si le téléphone le permet</small></label><select id="sWake"><option value="1">Oui</option><option value="0">Non</option></select></div>
 <div class="row"><label for="sOdo">Kilométrage de départ du vélo<small>Ajouté au compteur total (km déjà faits avant l'appli)</small></label><input id="sOdo" type="number" min="0" step="1" inputmode="numeric" style="width:110px;font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;text-align:right"></div>
 <h2 style="margin-top:18px">Mes données</h2>
@@ -402,15 +403,22 @@ const TTS="speechSynthesis" in window;
 let frVoice=null;
 function pickVoice(){try{const v=speechSynthesis.getVoices();frVoice=v.find(x=>/^fr[-_]FR/i.test(x.lang)&&x.localService)||v.find(x=>/^fr[-_]FR/i.test(x.lang))||v.find(x=>/^fr/i.test(x.lang))||null}catch(e){}}
 if(TTS){pickVoice();try{speechSynthesis.addEventListener("voiceschanged",pickVoice)}catch(e){}}
-function say(text,urgent){
-  if(!TTS||cfg.voice!=="1"||!text)return;
-  try{
-    if(urgent)speechSynthesis.cancel();
-    const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";if(frVoice)u.voice=frVoice;u.rate=+cfg.vRate||1;
-    speechSynthesis.speak(u);
-  }catch(e){}
+const sayKeep=[];   // garde une référence : Android coupe sinon certaines phrases
+function speakNow(text,cb){
+  const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";if(frVoice)u.voice=frVoice;u.rate=+cfg.vRate||1;u.volume=1;
+  sayKeep.push(u);if(sayKeep.length>8)sayKeep.shift();
+  if(cb){u.onstart=()=>cb("start");u.onerror=e=>cb("error",e&&e.error);u.onend=()=>cb("end")}
+  speechSynthesis.speak(u);
+  try{if(speechSynthesis.paused)speechSynthesis.resume()}catch(e){}
 }
-function unlockVoice(){if(!TTS)return;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+function say(text,urgent,cb){
+  if(!TTS||(cfg.voice!=="1"&&!cb)||!text)return;
+  try{
+    if(urgent&&(speechSynthesis.speaking||speechSynthesis.pending)){speechSynthesis.cancel();setTimeout(()=>{try{speakNow(text,cb)}catch(e){cb&&cb("error",e.message)}},180)}   // annuler puis parler tout de suite échoue sur Android
+    else speakNow(text,cb);
+  }catch(e){cb&&cb("error",e.message)}
+}
+function unlockVoice(){}
 function nbr(n,d){return n.toLocaleString("fr-FR",{maximumFractionDigits:d})}
 function spDist(m){
   if(cfg.unit==="mi"){const mi=m/1609.34;return mi<0.2?Math.round(m*3.281/50)*50+" pieds":nbr(mi,1)+(mi>=2?" miles":" mile")}
@@ -855,7 +863,18 @@ for(const[k,id]of[["sex","sSex"],["age","sAge"],["height","sHeight"],["weight","
 }
 $("bMute").addEventListener("click",()=>{cfg.voice=cfg.voice==="1"?"0":"1";store.set("velo.cfg",cfg);muteUI();if(cfg.voice==="1")say("Voix activée.",true);else try{speechSynthesis.cancel()}catch(e){}});
 $("sVoice").addEventListener("change",muteUI);
-$("bVTest").addEventListener("click",()=>{unlockVoice();if(!TTS){$("bVTest").textContent="Non disponible";return}const o=cfg.voice;cfg.voice="1";say("Dans 200 mètres, tourne à droite. 5 kilomètres. Temps de passage 12 minutes 30, soit 24 kilomètres heure sur ce tronçon.",true);cfg.voice=o});
+$("bVTest").addEventListener("click",()=>{
+  const m=$("vMsg");
+  if(!TTS){m.textContent="Ce navigateur ne sait pas parler. Essaie Chrome ou Samsung Internet.";return}
+  pickVoice();
+  let n=0;try{n=speechSynthesis.getVoices().length}catch(e){}
+  m.textContent="Lecture en cours…";let started=false;
+  say("Bonjour Didier. Dans 200 mètres, tourne à droite. 5 kilomètres, temps de passage 12 minutes 30.",true,(st,err)=>{
+    if(st==="start"){started=true;m.textContent="La voix parle"+(frVoice?" ("+frVoice.name+")":"")+". Si tu n'entends rien, monte le volume multimédia."}
+    if(st==="error")m.textContent="Erreur de synthèse vocale ("+(err||"inconnue")+"). Vérifie la synthèse vocale d'Android (voir ci-dessous).";
+  });
+  setTimeout(()=>{if(!started)m.textContent=(n&&!frVoice?"Aucune voix française installée sur le téléphone. ":"Le téléphone n'a pas répondu. ")+"Va dans Paramètres › Gestion globale › Synthèse vocale : choisis un moteur (Google ou Samsung), installe le français et appuie sur Écouter un exemple.";},3500);
+});
 muteUI();
 if(!TTS)$("bMute").hidden=true;
 $("bPause").addEventListener("click",pause);
@@ -917,18 +936,12 @@ function changed(){
 async function routeBike(){
   const id=++rReq;pMsg("Calcul de l'itinéraire…");
   try{
-    const ll=plan.wps.map(w=>w[1].toFixed(6)+","+w[0].toFixed(6)).join("|");
-    const r=await fetch(`https://brouter.de/brouter?lonlats=${ll}&profile=${encodeURIComponent(plan.mode)}&alternativeidx=0&format=geojson`);
-    if(!r.ok)throw new Error(r.status);
-    const j=await r.json();if(id!==rReq)return;
-    const f=j.features[0];
-    plan.line=f.geometry.coordinates.map(c=>[+(+c[1]).toFixed(6),+(+c[0]).toFixed(6),c[2]!=null?Math.round(+c[2]):null]);
-    plan.dist=+f.properties["track-length"]||lineDist(plan.line);
-    plan.gain=f.properties["filtered ascend"]!=null?+f.properties["filtered ascend"]:lineGain(plan.line);
-    pMsg("");
+    const res=await brouter(plan.wps,[plan.mode]);if(id!==rReq)return;
+    plan.line=res.line;plan.dist=res.dist;plan.gain=res.gain;
+    pMsg(res.profile.startsWith("osrm")?"Itinéraire calculé avec le service de secours (sans dénivelé).":"");
   }catch(e){
     if(id!==rReq)return;straight();
-    pMsg("Calcul d'itinéraire indisponible (pas de réseau, ou aperçu Claude) : tracé en lignes droites entre tes points.");
+    pMsg("Calcul d'itinéraire indisponible (pas de réseau ?) : tracé en lignes droites entre tes points.");
   }
   drawPlan();
 }
@@ -992,7 +1005,7 @@ const PROFILES={   // profils BRouter essayés dans l'ordre ; repli sur le suiva
   city:{calm:["safety","trekking"],fast:["trekking"],paths:["trekking"]},
   walk:{calm:["hiking-mountain"],fast:["shortest","hiking-mountain"],paths:["hiking-mountain"]}
 };
-const PNAME={"fastbike-verylowtraffic":"vélo de route, très peu de trafic","fastbike-lowtraffic":"vélo de route, peu de trafic","fastbike":"vélo de route","mtb-zossebart":"VTT","mtb-zossebart-hard":"VTT engagé","trekking":"polyvalent (routes et chemins)","safety":"au calme, pistes cyclables","hiking-mountain":"à pied, sentiers","shortest":"à pied, au plus court"};
+const PNAME={"osrm-bike":"vélo (service de secours, sans dénivelé)","osrm-foot":"à pied (service de secours, sans dénivelé)","fastbike-verylowtraffic":"vélo de route, très peu de trafic","fastbike-lowtraffic":"vélo de route, peu de trafic","fastbike":"vélo de route","mtb-zossebart":"VTT","mtb-zossebart-hard":"VTT engagé","trekking":"polyvalent (routes et chemins)","safety":"au calme, pistes cyclables","hiking-mountain":"à pied, sentiers","shortest":"à pied, au plus court"};
 const GCOL=["#e8590c","#1c7ed6","#2f9e44"];
 const badProf=new Set();
 let genLayer=null,genRes=[];
@@ -1001,7 +1014,24 @@ function dest(p,brg,d){const R=6371000,r=Math.PI/180,a=p[0]*r,o=p[1]*r,b=brg*r,d
   const lo=o+Math.atan2(Math.sin(b)*Math.sin(dr)*Math.cos(a),Math.cos(dr)-Math.sin(a)*Math.sin(la));
   return[la/r,((lo/r+540)%360)-180]}
 function loopPts(S,R,th,j){const C=dest(S,th,R),out=[S];[90,180,270].forEach((a,i)=>out.push(dest(C,th+180+a+j[i],R*(1+j[3]))));out.push(S.slice());return out}
+async function osrm(pts,walk){
+  const ll=pts.map(w=>w[1].toFixed(6)+","+w[0].toFixed(6)).join(";");
+  const r=await fetch(`https://routing.openstreetmap.de/${walk?"routed-foot":"routed-bike"}/route/v1/driving/${ll}?overview=full&geometries=geojson`);
+  if(!r.ok)throw new Error(r.status);
+  const j=await r.json();if(j.code!=="Ok"||!j.routes||!j.routes[0])throw new Error(j.code||"route");
+  const line=j.routes[0].geometry.coordinates.map(c=>[+(+c[1]).toFixed(6),+(+c[0]).toFixed(6),null]);
+  return{line,dist:j.routes[0].distance,gain:null,profile:walk?"osrm-foot":"osrm-bike"};
+}
+let brouterDown=false;   // BRouter refuse parfois certains réseaux : on passe alors au service de secours
 async function brouter(pts,profs){
+  const walk=profs.some(p=>p==="hiking-mountain"||p==="shortest"||p==="osrm-foot");
+  const real=profs.filter(p=>!p.startsWith("osrm"));
+  if(real.length&&!brouterDown){
+    try{return await brouterOnly(pts,real)}catch(e){if(!/profile/i.test(String(e&&e.message)))brouterDown=true}
+  }
+  return await osrm(pts,walk);
+}
+async function brouterOnly(pts,profs){
   let err=null;
   for(let i=0;i<profs.length;i++){
     const p=profs[i];if(badProf.has(p)&&i<profs.length-1)continue;
@@ -1041,6 +1071,7 @@ function getStart(){
 const CAP=["nord","nord-est","est","sud-est","sud","sud-ouest","ouest","nord-ouest"],CAPV=["le nord","le nord-est","l'est","le sud-est","le sud","le sud-ouest","l'ouest","le nord-ouest"];
 async function genLoops(){
   const walk=gen.bike==="walk",unit=cfg.unit==="mi"?1609.34:1000,D=(walk?gen.walkDist:gen.dist)*unit,profs=PROFILES[gen.bike][gen.road];
+  brouterDown=false;
   $("gGo").disabled=true;$("gList").innerHTML="";genRes=[];if(genLayer)genLayer.clearLayers();
   try{
     $("gMsg").textContent=gen.start==="gps"?"Recherche de ta position…":"";
@@ -1066,7 +1097,7 @@ function renderGen(){
   const u=U(),walk=gen.bike==="walk";
   if(map&&genLayer){genLayer.clearLayers();genRes.forEach((r,i)=>{const pl=L.polyline(r.line.map(p=>[p[0],p[1]]),{color:r.col,weight:6,opacity:.85});pl.on("click",()=>pickGen(i));genLayer.addLayer(pl)})}
   $("gList").innerHTML=genRes.map((r,i)=>`<article class="ride" style="--c:${r.col}"><h3>Boucle vers ${CAPV[Math.round(r.th/45)%8]}</h3>
-  <div class="m"><span><b>${f1(r.dist/1000*u.d)}</b> ${u.dl}</span><span><b>${Math.round(r.gain||0)}</b> m D+</span><span><b>${fmtDur(estSec(r.dist,r.gain,walk))}</b> estimé</span></div>
+  <div class="m"><span><b>${f1(r.dist/1000*u.d)}</b> ${u.dl}</span><span><b>${r.gain==null?"—":Math.round(r.gain)}</b> m D+</span><span><b>${fmtDur(estSec(r.dist,r.gain,walk))}</b> estimé</span></div>
   <div class="sdate" style="margin:4px 0 0">Itinéraire ${esc(PNAME[r.profile]||r.profile)}</div>
   <div class="a"><button type="button" data-g="see" data-i="${i}">Voir</button><button type="button" class="pick" data-g="pick" data-i="${i}">Choisir</button><button type="button" data-g="go" data-i="${i}">Rouler</button></div></article>`).join("");
 }
