@@ -1,9 +1,9 @@
 // Vélo GPS — service hors ligne
 // - l'application s'ouvre même sans réseau
-// - les morceaux de carte déjà affichés sont gardés (jusqu'à environ 4000)
+// - les morceaux de carte déjà affichés sont gardés (jusqu'à environ 8000)
 const APP = "velo-app-v1";
 const TILES = "velo-tiles-v1";
-const MAX_TILES = 4000;
+const MAX_TILES = 8000;
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
