@@ -436,7 +436,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 8</b> du 9 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 9</b> du 9 décembre 2026</p>
 </section>
 
 <style>
@@ -654,7 +654,7 @@ function startWatch(){
   if(!("geolocation" in navigator)){gpsFail("Ce navigateur ne donne pas accès au GPS.");return}
   try{
     watchId=navigator.geolocation.watchPosition(onPos,e=>{
-      const m={1:"Accès à la position refusé. Autorise la localisation pour ce site dans les réglages du navigateur.",2:"Position introuvable. Sors à découvert et vérifie que la localisation est activée.",3:"Le GPS met trop de temps à répondre."};
+      const m={1:"Accès à la position refusé. Dans les paramètres Android › Applications › ton navigateur › Autorisations › Position, choisis « Autoriser seulement pendant l'utilisation » (pas « Demander à chaque fois »), puis autorise le site.",2:"Position introuvable. Sors à découvert et vérifie que la localisation est activée.",3:"Le GPS met trop de temps à répondre."};
       if(e.code===3){gps("bad","GPS : recherche…");return}   // simple attente : on continue d'écouter
       gpsFail((m[e.code]||"Erreur GPS.")+(location.hostname.endsWith("github.io")?"":" Dans l'aperçu Claude, le GPS est bloqué : ouvre l'appli installée pour rouler pour de vrai."),e.code===1);
     },{enableHighAccuracy:true,maximumAge:0});
@@ -663,7 +663,7 @@ function startWatch(){
   // Si rien n'arrive pendant 4 s, on redemande la position toutes les 3 s.
   clearInterval(pollId);
   pollBusy=false;
-  pollId=setInterval(()=>{if(!pollBusy&&Date.now()-diag.lastAt>1800){pollBusy=true;setTimeout(()=>{pollBusy=false},9000);try{navigator.geolocation.getCurrentPosition(p=>{pollBusy=false;diag.poll++;onPos(p)},()=>{pollBusy=false},{enableHighAccuracy:true,maximumAge:0,timeout:8000})}catch(e){pollBusy=false}}},700);
+  pollId=setInterval(()=>{if(!pollBusy&&diag.n>0&&diagPerm==="granted"&&Date.now()-diag.lastAt>1800){pollBusy=true;setTimeout(()=>{pollBusy=false},9000);try{navigator.geolocation.getCurrentPosition(p=>{pollBusy=false;diag.poll++;onPos(p)},()=>{pollBusy=false},{enableHighAccuracy:true,maximumAge:0,timeout:8000})}catch(e){pollBusy=false}}},700);
 }
 let pollId=null,pollBusy=false;
 function stopWatch(){clearInterval(pollId);pollId=null;if(watchId!==null){try{navigator.geolocation.clearWatch(watchId)}catch(e){}watchId=null}}
@@ -1618,7 +1618,7 @@ gen.wind=cfg.gWind!=="0";
 function gWindUI(){$("gWind").setAttribute("aria-pressed",gen.wind)}
 $("gWind").addEventListener("click",()=>{gen.wind=!gen.wind;cfg.gWind=gen.wind?"1":"0";store.set("velo.cfg",cfg);gWindUI()});
 gWindUI();if(wx)renderWx();
-try{if("geolocation" in navigator)navigator.geolocation.getCurrentPosition(p=>{if(!lastFix){const c=p.coords;lastFix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,t:p.timestamp||Date.now()};posUI()}},()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:20000})}catch(e){}
+try{if("geolocation" in navigator&&navigator.permissions)navigator.permissions.query({name:"geolocation"}).then(r=>{if(r.state==="granted")navigator.geolocation.getCurrentPosition(p=>{if(!lastFix){const c=p.coords;lastFix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,t:p.timestamp||Date.now()};posUI()}},()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:20000})}).catch(()=>{})}catch(e){}
 
 /* ---------- Détection de chute ---------- */
 let motionOn=false,gS=[],lastImpact=0,fallT=null,fallCd=null,actx=null,beepI=null;
@@ -1813,7 +1813,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","8 du 9 décembre 2026"],
+    ["Version","9 du 9 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
