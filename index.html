@@ -404,7 +404,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <div class="row"><label for="sUnit">Unités</label><select id="sUnit"><option value="km">km, km/h</option><option value="mi">miles, mph</option></select></div>
 <div class="row"><label for="sPause">Pause auto<small>Le chrono s'arrête sous ce seuil</small></label><select id="sPause"><option value="0">Désactivée</option><option value="2">2 km/h</option><option value="4">4 km/h</option></select></div>
 <div class="row"><label for="sMapHd">Netteté des cartes<small>Les photos sont toujours en haute définition. Pour les cartes, le texte devient plus petit.</small></label><select id="sMapHd"><option value="0">Standard</option><option value="1">Haute définition</option></select></div>
-<div class="row"><label for="sAcc">Précision GPS minimale<small>Ignore les points trop imprécis</small></label><select id="sAcc"><option value="20">20 m</option><option value="35">35 m</option><option value="60">60 m</option><option value="120">120 m</option></select></div>
+<div class="row"><label for="sAcc">Précision GPS minimale<small>Ignore les points trop imprécis</small></label><select id="sAcc"><option value="20">20 m</option><option value="35">35 m</option><option value="60">60 m</option><option value="120">120 m</option><option value="100000">Tout accepter</option></select></div>
 <div class="row" id="rowInst" hidden><label>Installer l'application<small>Icône sur l'écran d'accueil, ouverture en plein écran</small></label><button type="button" id="instGo2" style="background:var(--acc);color:#111">Installer</button></div>
 <h2 style="margin-top:6px">Contact d'urgence</h2>
 <p class="hint" style="margin:-4px 2px 8px">Reçoit ta position par SMS depuis le bouton SOS.</p>
@@ -428,11 +428,15 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="hint" id="vMsg" style="margin:-2px 4px 10px"></p>
 <div class="row"><label for="sWake">Garder l'écran allumé<small>Pendant l'enregistrement, si le téléphone le permet</small></label><select id="sWake"><option value="1">Oui</option><option value="0">Non</option></select></div>
 <div class="row"><label for="sOdo">Kilométrage de départ du vélo<small>Ajouté au compteur total (km déjà faits avant l'appli)</small></label><input id="sOdo" type="number" min="0" step="1" inputmode="numeric" style="width:110px;font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;text-align:right"></div>
+<h2 style="margin-top:18px">Diagnostic GPS</h2>
+<p class="hint" style="margin:-4px 2px 8px">Dehors, appuie sur Tester et attends 1 minute : ces chiffres montrent ce que le téléphone envoie vraiment.</p>
+<div class="coord" id="diagBox" style="font-size:15px;line-height:1.6"></div>
+<div class="tools"><button type="button" id="diagGo" style="background:var(--acc);color:#111;border:0">Tester le GPS</button><button type="button" id="diagCopy">Copier le rapport</button></div>
 <h2 style="margin-top:18px">Mes données</h2>
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 7</b> du 9 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 8</b> du 9 décembre 2026</p>
 </section>
 
 <style>
@@ -655,19 +659,30 @@ function startWatch(){
       gpsFail((m[e.code]||"Erreur GPS.")+(location.hostname.endsWith("github.io")?"":" Dans l'aperçu Claude, le GPS est bloqué : ouvre l'appli installée pour rouler pour de vrai."),e.code===1);
     },{enableHighAccuracy:true,maximumAge:0});
   }catch(e){gpsFail("Le GPS est bloqué ici.")}
+  // Secours : certains navigateurs (Firefox sur Android) livrent les positions par à-coups.
+  // Si rien n'arrive pendant 4 s, on redemande la position toutes les 3 s.
+  clearInterval(pollId);
+  pollBusy=false;
+  pollId=setInterval(()=>{if(!pollBusy&&Date.now()-diag.lastAt>1800){pollBusy=true;setTimeout(()=>{pollBusy=false},9000);try{navigator.geolocation.getCurrentPosition(p=>{pollBusy=false;diag.poll++;onPos(p)},()=>{pollBusy=false},{enableHighAccuracy:true,maximumAge:0,timeout:8000})}catch(e){pollBusy=false}}},700);
 }
-function stopWatch(){if(watchId!==null){try{navigator.geolocation.clearWatch(watchId)}catch(e){}watchId=null}}
+let pollId=null,pollBusy=false;
+function stopWatch(){clearInterval(pollId);pollId=null;if(watchId!==null){try{navigator.geolocation.clearWatch(watchId)}catch(e){}watchId=null}}
 
 const accHist=[];let rejected=0;
+const diag={n:0,poll:0,lastAt:0,accs:[],spd:null,same:0,rej:0,prevKey:""};
 function onPos(p){
-  const c=p.coords;lastFix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,t:p.timestamp||Date.now()};posUI();let acc=c.accuracy||999;
+  const c=p.coords;
+  diag.n++;diag.lastAt=Date.now();diag.accs.push(c.accuracy==null?"?":Math.round(c.accuracy));if(diag.accs.length>6)diag.accs.shift();diag.spd=c.speed;
+  {const k=c.latitude.toFixed(6)+","+c.longitude.toFixed(6);if(k===diag.prevKey)diag.same++;diag.prevKey=k}
+  diagUI();lastFix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,t:p.timestamp||Date.now()};posUI();let acc=c.accuracy||999;
   accHist.push(acc);if(accHist.length>6)accHist.shift();
   // Certains navigateurs (Firefox sur Android) envoient toujours la même valeur ronde (souvent 100 m)
   // quand le téléphone ne fournit pas la précision : on considère alors la précision comme inconnue.
-  const fake=accHist.length>=4&&accHist.every(a=>a===accHist[0])&&accHist[0]>=50&&accHist[0]%10===0;
+  const fake=accHist.length>=3&&accHist.every(a=>a===accHist[0])&&accHist[0]>=50;
   if(fake)gps("mid","GPS actif (précision non fournie)");
   else gps(acc<=15?"ok":acc<=40?"mid":"bad","GPS ±"+Math.round(acc)+" m");
   if(!fake&&acc>+cfg.acc&&ride&&ride.running){
+    diag.rej++;
     if(++rejected===15){$("gpsMsg").textContent="Position trop imprécise (±"+Math.round(acc)+" m) : les points sont ignorés. Sors à découvert, active « Utiliser la position exacte » pour ton navigateur dans les paramètres Android, ou règle « Précision GPS minimale » sur une valeur plus grande dans Réglages.";$("gpsNote").hidden=false;$("demoBtn").hidden=true}
   }else{rejected=0;$("gpsNote").hidden=true;$("demoBtn").hidden=false}
   addPoint({lat:c.latitude,lon:c.longitude,alt:c.altitude,spd:c.speed,hd:c.heading,acc:fake?0:acc,unk:fake,t:p.timestamp||Date.now()});
@@ -711,12 +726,13 @@ function start(isDemo){
   unlockVoice();
   if(!ride.pts.length)say(isWalk(ride)?"C'est parti, bonne marche !":"C'est parti, bonne sortie !"+(active&&active.total?" Guidage sur "+active.name+", "+spDist(active.total)+".":""),true);
   else say("Reprise de l'enregistrement.",true);
+  if(typeof diagTest!=="undefined"&&diagTest){clearInterval(diagTest);diagTest=null;stopWatch();$("diagGo").textContent="Tester le GPS"}
   ride.running=true;ride.demo=!!isDemo||ride.demo;
   audioInit();motionStart();
   document.body.classList.add("onride","riding");
   if(ride.demo)runDemo();else startWatch();
   keepAwake(true);
-  clearInterval(timer);timer=setInterval(()=>{if(ride&&ride.running&&lastPos&&Date.now()-lastPos.t>4000)ride.cur=0;if(ride)render()},1000);
+  clearInterval(timer);timer=setInterval(()=>{if(ride&&ride.running&&lastPos&&Date.now()-diag.lastAt>8000)ride.cur=0;if(ride)render()},1000);
   setState();
 }
 function pause(){
@@ -1789,6 +1805,38 @@ async function dlLine(line,msgEl,progEl){
 }
 $("goDl").addEventListener("click",()=>dlLine(active?active.line:plan.line,$("dlMsg"),$("dlProg")));
 $("pDl").addEventListener("click",()=>{if(!$("pDlMsg")){$("pDl").insertAdjacentHTML("afterend",'<div style="flex-basis:100%"><div class="prog" id="pDlProg" hidden><i></i></div><p class="hint" id="pDlMsg"></p></div>')}dlLine(plan.line.length>1?plan.line:(active&&active.line),$("pDlMsg"),$("pDlProg"))});
+
+/* ---------- Diagnostic GPS ---------- */
+let diagPerm="?";
+try{navigator.permissions&&navigator.permissions.query({name:"geolocation"}).then(r=>{diagPerm=r.state;r.onchange=()=>{diagPerm=r.state;diagUI()};diagUI()}).catch(()=>{})}catch(e){}
+function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBrowser|EdgA|OPR|Chrome)\/(\d+)/);return m?({SamsungBrowser:"Samsung Internet",EdgA:"Edge",OPR:"Opera"}[m[1]]||m[1])+" "+m[2]:"inconnu"}
+function diagLines(){
+  const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
+  return[
+    ["Version","8 du 9 décembre 2026"],
+    ["Navigateur",browserName()],
+    ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
+    ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
+    ["Dernière position",age==null?"aucune":"il y a "+age+" s"],
+    ["Précisions reçues (m)",diag.accs.join(" · ")||"—"],
+    ["Positions identiques répétées",diag.same],
+    ["Vitesse donnée par le GPS",diag.spd==null?"non fournie":(diag.spd*3.6).toFixed(1)+" km/h"],
+    ["Points ignorés (imprécis)",diag.rej],
+    ["Seuil de précision",+cfg.acc>=100000?"tout accepter":cfg.acc+" m"],
+    ["Écran allumé forcé",wake?"oui":"non"]
+  ];
+}
+function diagUI(){if($("v-set").hidden)return;$("diagBox").innerHTML=diagLines().map(([k,v])=>"<div><span style='color:var(--mute)'>"+esc(k)+" : </span><b>"+esc(v)+"</b></div>").join("")}
+let diagTest=null;
+$("diagGo").addEventListener("click",()=>{
+  if(watchId!==null&&!diagTest){$("diagGo").textContent="GPS déjà actif (sortie en cours)";return}
+  if(diagTest){clearInterval(diagTest);diagTest=null;stopWatch();$("diagGo").textContent="Tester le GPS";return}
+  Object.assign(diag,{n:0,poll:0,lastAt:0,accs:[],spd:null,same:0,rej:0,prevKey:""});
+  startWatch();keepAwake(true);$("diagGo").textContent="Arrêter le test";
+  diagTest=setInterval(diagUI,1000);diagUI();
+});
+$("diagCopy").addEventListener("click",async()=>{const t=diagLines().map(([k,v])=>k+" : "+v).join("\n");try{await navigator.clipboard.writeText(t);$("diagCopy").textContent="Copié ✓"}catch(e){$("diagCopy").textContent="Copie impossible"}});
+setInterval(()=>{if(!$("v-set").hidden)diagUI()},2000);
 
 /* ---------- Sauvegarde / restauration ---------- */
 $("sOdo").value=+cfg.odoStart||"";
