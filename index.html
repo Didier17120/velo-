@@ -390,7 +390,7 @@ table.sp tr.best td{color:var(--go);font-weight:600}
   <div class="fig"><canvas id="dTrack"></canvas><span class="lab">Tracé</span></div>
   <div class="fig" style="height:170px"><canvas id="dProf"></canvas><span class="lab" id="dProfL">Vitesse et altitude</span></div>
   <div id="dSplits"></div>
-  <div class="ride" style="cursor:default;margin-top:10px"><div class="a" style="margin-top:0"><button type="button" id="dGpx">Export GPX</button><button type="button" id="dCsv">Export CSV</button><button type="button" id="dRoute">En faire un parcours</button><button type="button" class="del" id="dDel">Supprimer</button></div></div>
+  <div class="ride" style="cursor:default;margin-top:10px"><div class="a" style="margin-top:0"><button type="button" id="dGpx">Export GPX</button><button type="button" id="dCsv">Export CSV</button><button type="button" id="dRoute">En faire un parcours</button><button type="button" id="dAlt">Corriger l'altitude</button><button type="button" class="del" id="dDel">Supprimer</button></div></div>
 </div></div>
 </section>
 
@@ -436,7 +436,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 9</b> du 9 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 11</b> du 11 décembre 2026</p>
 </section>
 
 <style>
@@ -654,6 +654,7 @@ function startWatch(){
   if(!("geolocation" in navigator)){gpsFail("Ce navigateur ne donne pas accès au GPS.");return}
   try{
     watchId=navigator.geolocation.watchPosition(onPos,e=>{
+      diag.err=({1:"accès refusé",2:"position indisponible",3:"délai dépassé"}[e.code]||"erreur")+" (code "+e.code+(e.message?", "+e.message:"")+")";diag.errAt=Date.now();diagUI();
       const m={1:"Accès à la position refusé. Dans les paramètres Android › Applications › ton navigateur › Autorisations › Position, choisis « Autoriser seulement pendant l'utilisation » (pas « Demander à chaque fois »), puis autorise le site.",2:"Position introuvable. Sors à découvert et vérifie que la localisation est activée.",3:"Le GPS met trop de temps à répondre."};
       if(e.code===3){gps("bad","GPS : recherche…");return}   // simple attente : on continue d'écouter
       gpsFail((m[e.code]||"Erreur GPS.")+(location.hostname.endsWith("github.io")?"":" Dans l'aperçu Claude, le GPS est bloqué : ouvre l'appli installée pour rouler pour de vrai."),e.code===1);
@@ -701,7 +702,8 @@ function addPoint(pt){
     if(v>30){return}             // >108 km/h : point aberrant
     const kmh=v*3.6,pz=isWalk(ride)?Math.min(+cfg.pause,1):+cfg.pause,moving=kmh>=pz;
     let up=0;
-    if(pt.alt!=null&&prev.alt!=null){const da=pt.alt-ride.altRef;if(da>3){ride.gain+=da;up=da;ride.altRef=pt.alt}else if(da<-3)ride.altRef=pt.alt}
+    if(pt.alt!=null&&prev.alt!=null){const da=pt.alt-ride.altRef;if(da>5){ride.gainGps=(ride.gainGps||0)+da;up=da;ride.altRef=pt.alt}else if(da<-5)ride.altRef=pt.alt}
+    ride.gain=ride.dem&&ride.dem.length>=2?ride.gainDem:(ride.gainGps||0);
     if(moving||pz===0){ride.dist+=d;ride.moving+=Math.min(dt,30);ride.kcal=(ride.kcal||0)+kcalStep(ride.act,kmh,Math.min(dt,30),up)}
     if(kmh>ride.max)ride.max=kmh;
     ride.cur=kmh;
@@ -709,6 +711,7 @@ function addPoint(pt){
   if(pt.alt!=null)ride.alt=pt.alt;
   lastPos=pt;
   ride.pts.push([+pt.lat.toFixed(6),+pt.lon.toFixed(6),pt.alt!=null?Math.round(pt.alt*10)/10:null,pt.t,Math.round(v*3.6*10)/10]);
+  demSample(pt);
   follow(pt);navUpdate(pt,v);voiceCheck();render();drawTrack();drawSpeed();
   if(ride.pts.length%10===0)store.set("velo.cur",ride);
 }
@@ -749,6 +752,7 @@ function stop(){
     say("Sortie terminée. "+spDist(ride.dist)+" en "+spTime(ride.moving)+". Moyenne "+spSpeed(ride.moving?ride.dist/ride.moving*3.6:0)+". Vitesse maximale "+spSpeed(ride.max)+(ride.gain>=20?". Dénivelé "+Math.round(ride.gain)+" mètres.":"."),true);
     rides.unshift(r);
     saveRide(r).then(ok=>{if(!ok)$("state").textContent="Mémoire pleine : exporte puis supprime d'anciennes sorties."});
+    demFix(r).then(done=>{if(done){saveRide(r);renderHist()}});
   }
   try{localStorage.removeItem("velo.cur")}catch(e){}
   ride=null;lastPos=null;navReset();
@@ -799,7 +803,7 @@ function render(){
   $("time").textContent=hms(r?r.moving:0);
   $("avg").textContent=f1(r&&r.moving>0?r.dist/r.moving*3.6*u.d:0);
   $("max").textContent=f1((r?r.max:0)*u.d);
-  $("alt").textContent=r&&r.alt!=null?Math.round(r.alt):"—";
+  {const a=r?(r.altDem!=null?r.altDem:r.alt):(hereAlt!=null?hereAlt:null);$("alt").textContent=a!=null?Math.round(a):"—";}
   $("gain").textContent=Math.round(r?r.gain:0);
   const hasP=!!bmrDay();
   $("kcal").textContent=hasP?Math.round(r?r.kcal||0:0):"—";$("kcalL").textContent=hasP?"kcal":"kcal · profil à remplir";
@@ -966,7 +970,8 @@ function openDetail(r){
   const tot=((r.end||r.pts[r.pts.length-1][3])-r.start)/1000;
   $("dDate").textContent=dt.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+" à "+dt.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+(r.route?" · parcours "+r.route:"")+(r.demo?" · démo":"");
   const alts=r.pts.map(p=>p[2]).filter(a=>a!=null);let loss=0,ref=null;for(const a of alts){if(ref==null){ref=a;continue}if(ref-a>3){loss+=ref-a;ref=a}else if(a-ref>3)ref=a}
-  const st=[[f2(r.dist/1000*u.d),u.dl],[hms(r.moving),"en mouvement"],[hms(tot),"durée totale"],[f1(r.moving?r.dist/r.moving*3.6*u.d:0),"moyenne "+u.sl],[f1(r.max*u.d),"max "+u.sl],[Math.round(r.gain||0),"D+ (m)"],[Math.round(loss),"D− (m)"],[rideKcal(r)!=null?Math.round(rideKcal(r)):"—",rideKcal(r)!=null?"kcal":"kcal · profil à remplir"],isWalk(r)?[pace(r.moving?r.dist/r.moving:0),"allure /"+u.dl]:[best5(r)?hms(best5(r)):"—","meilleur 5 km"]];
+  $("dAlt").hidden=!!r.altSrc;
+  const st=[[f2(r.dist/1000*u.d),u.dl],[hms(r.moving),"en mouvement"],[hms(tot),"durée totale"],[f1(r.moving?r.dist/r.moving*3.6*u.d:0),"moyenne "+u.sl],[f1(r.max*u.d),"max "+u.sl],[Math.round(r.gain||0),"D+ (m)"+(r.altSrc?" · "+r.altSrc:" · GPS")],[Math.round(loss),"D− (m)"],[rideKcal(r)!=null?Math.round(rideKcal(r)):"—",rideKcal(r)!=null?"kcal":"kcal · profil à remplir"],isWalk(r)?[pace(r.moving?r.dist/r.moving:0),"allure /"+u.dl]:[best5(r)?hms(best5(r)):"—","meilleur 5 km"]];
   $("dStats").innerHTML=st.map(([v,l])=>`<div class="cell"><b class="num">${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
   const unit=cfg.unit==="mi"?1609.34:1000,sp=kmSplits(r,unit);
   if(sp.length){const bt=Math.min(...sp.map(s=>s.t));
@@ -1129,7 +1134,7 @@ async function routeBike(){
   try{
     const res=await brouter(plan.wps,[plan.mode]);if(id!==rReq)return;
     plan.line=res.line;plan.dist=res.dist;plan.gain=res.gain;
-    pMsg(res.profile.startsWith("osrm")?"Itinéraire calculé avec le service de secours (sans dénivelé).":"");
+    pMsg(res.profile.startsWith("osrm")?"Itinéraire calculé avec le service de secours.":"");
   }catch(e){
     if(id!==rReq)return;straight();
     pMsg("Calcul d'itinéraire indisponible (pas de réseau ?) : tracé en lignes droites entre tes points.");
@@ -1196,7 +1201,7 @@ const PROFILES={   // profils BRouter essayés dans l'ordre ; repli sur le suiva
   city:{calm:["safety","trekking"],green:["safety","trekking"],fast:["trekking"],paths:["trekking"]},
   walk:{calm:["hiking-mountain"],green:["hiking-mountain"],fast:["shortest","hiking-mountain"],paths:["hiking-mountain"]}
 };
-const PNAME={"osrm-bike":"vélo (service de secours, sans dénivelé)","osrm-foot":"à pied (service de secours, sans dénivelé)","fastbike-verylowtraffic":"vélo de route, routes très tranquilles","fastbike-lowtraffic":"vélo de route, routes tranquilles","fastbike":"vélo de route, le plus rapide","mtb-zossebart":"VTT, chemins et sentiers","mtb-zossebart-hard":"VTT, sentiers techniques","trekking":"vélo polyvalent, routes et chemins","safety":"au calme, pistes cyclables et petites routes","hiking-mountain":"à pied, chemins et sentiers","shortest":"à pied, au plus court"};
+const PNAME={"osrm-bike":"vélo (service de secours)","osrm-foot":"à pied (service de secours)","fastbike-verylowtraffic":"vélo de route, routes très tranquilles","fastbike-lowtraffic":"vélo de route, routes tranquilles","fastbike":"vélo de route, le plus rapide","mtb-zossebart":"VTT, chemins et sentiers","mtb-zossebart-hard":"VTT, sentiers techniques","trekking":"vélo polyvalent, routes et chemins","safety":"au calme, pistes cyclables et petites routes","hiking-mountain":"à pied, chemins et sentiers","shortest":"à pied, au plus court"};
 const GLAB={bike:{calm:["Routes tranquilles","petites routes, peu de voitures"],green:["Pistes cyclables","voies vertes et aménagements vélo"],fast:["Le plus rapide","routes principales, trajet direct"],paths:["Chemins","terre, gravier, sentiers"]},
   walk:{calm:["Balade tranquille","petits chemins calmes"],green:["Voies aménagées","voies vertes, trottoirs"],fast:["Au plus court","trajet le plus direct"],paths:["Sentiers","nature, chemins de terre"]}};
 const GCOL=["#e8590c","#1c7ed6","#2f9e44"];
@@ -1213,7 +1218,9 @@ async function osrm(pts,walk){
   if(!r.ok)throw new Error(r.status);
   const j=await r.json();if(j.code!=="Ok"||!j.routes||!j.routes[0])throw new Error(j.code||"route");
   const line=j.routes[0].geometry.coordinates.map(c=>[+(+c[1]).toFixed(6),+(+c[0]).toFixed(6),null]);
-  return{line,dist:j.routes[0].distance,gain:null,profile:walk?"osrm-foot":"osrm-bike"};
+  const res={line,dist:j.routes[0].distance,gain:null,profile:walk?"osrm-foot":"osrm-bike"};
+  try{await demLine(res)}catch(e){}
+  return res;
 }
 let brouterDown=false;   // BRouter refuse parfois certains réseaux : on passe alors au service de secours
 async function brouter(pts,profs){
@@ -1529,13 +1536,13 @@ function dms(v,pos,neg){const a=Math.abs(v),d=Math.floor(a),mf=(a-d)*60,m=Math.f
 function fixTxt(f){return f.lat.toFixed(5)+", "+f.lon.toFixed(5)}
 function mapsUrl(f){return "https://maps.google.com/?q="+f.lat.toFixed(6)+","+f.lon.toFixed(6)}
 function posUI(){
-  if(!lastFix)return;const f=lastFix;loadWx();
+  if(!lastFix)return;const f=lastFix;loadWx();hereAltUpdate(f);
   $("posLine").textContent="Position GPS : "+fixTxt(f);
   if($("sos").hidden)return;
   $("sCoord").textContent=fixTxt(f);
   $("sDms").textContent=dms(f.lat,"N","S")+" · "+dms(f.lon,"E","O");
   const age=Math.round((Date.now()-f.t)/1000);
-  $("sInfo").textContent=(f.acc&&!(accHist.length>=4&&accHist.every(a=>a===accHist[0]))?"Précision ±"+Math.round(f.acc)+" m · ":"")+(f.alt!=null?"altitude "+Math.round(f.alt)+" m · ":"")+(age<5?"à l'instant":"il y a "+(age<120?age+" s":Math.round(age/60)+" min"));
+  $("sInfo").textContent=(f.acc&&!(accHist.length>=4&&accHist.every(a=>a===accHist[0]))?"Précision ±"+Math.round(f.acc)+" m · ":"")+(hereAlt!=null?"altitude "+Math.round(hereAlt)+" m · ":"")+(age<5?"à l'instant":"il y a "+(age<120?age+" s":Math.round(age/60)+" min"));
   $("sNear").textContent=nearTxt?"Près de : "+nearTxt:"";
   const who=(cfg.sosName||"").trim(),tel=(cfg.sosTel||"").replace(/[^\d+]/g,"");
   const body="URGENCE - "+(isWalk(ride||{act:cfg.act})?"marche":"vélo")+". Ma position : "+fixTxt(f)+(f.acc&&f.acc<200?" (±"+Math.round(f.acc)+" m)":"")+(nearTxt?", près de "+nearTxt:"")+". Carte : "+mapsUrl(f)+" - envoyé à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
@@ -1813,7 +1820,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","9 du 9 décembre 2026"],
+    ["Version","11 du 11 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
@@ -1822,21 +1829,111 @@ function diagLines(){
     ["Positions identiques répétées",diag.same],
     ["Vitesse donnée par le GPS",diag.spd==null?"non fournie":(diag.spd*3.6).toFixed(1)+" km/h"],
     ["Points ignorés (imprécis)",diag.rej],
+    ["Dernière erreur du navigateur",diag.err?diag.err+" il y a "+Math.round((Date.now()-diag.errAt)/1000)+" s":"aucune"],
     ["Seuil de précision",+cfg.acc>=100000?"tout accepter":cfg.acc+" m"],
     ["Écran allumé forcé",wake?"oui":"non"]
   ];
 }
-function diagUI(){if($("v-set").hidden)return;$("diagBox").innerHTML=diagLines().map(([k,v])=>"<div><span style='color:var(--mute)'>"+esc(k)+" : </span><b>"+esc(v)+"</b></div>").join("")}
+function diagUI(){
+  if($("v-set").hidden)return;
+  let h=diagLines().map(([k,v])=>"<div><span style='color:var(--mute)'>"+esc(k)+" : </span><b>"+esc(v)+"</b></div>").join("");
+  if(diagTest&&diag.n===0&&diagT0&&Date.now()-diagT0>12000)h+="<p style='margin:10px 0 0;color:var(--stop);font-weight:600'>Aucune position reçue. "+(diag.err&&/code 1/.test(diag.err)?"Le navigateur refuse l'accès : vérifie l'autorisation Position du navigateur dans les paramètres Android, puis celle du site (cadenas dans la barre d'adresse).":diagPerm!=="granted"?"Le navigateur attend ton accord : cherche la fenêtre « Autoriser… à accéder à votre position » et coche « Se souvenir de la décision ».":"Sors à découvert et vérifie que la localisation du téléphone est activée.")+"</p>";
+  $("diagBox").innerHTML=h;
+}
+let diagT0=0;
 let diagTest=null;
 $("diagGo").addEventListener("click",()=>{
   if(watchId!==null&&!diagTest){$("diagGo").textContent="GPS déjà actif (sortie en cours)";return}
   if(diagTest){clearInterval(diagTest);diagTest=null;stopWatch();$("diagGo").textContent="Tester le GPS";return}
-  Object.assign(diag,{n:0,poll:0,lastAt:0,accs:[],spd:null,same:0,rej:0,prevKey:""});
+  Object.assign(diag,{n:0,poll:0,lastAt:0,accs:[],spd:null,same:0,rej:0,prevKey:"",err:"",errAt:0});diagT0=Date.now();
   startWatch();keepAwake(true);$("diagGo").textContent="Arrêter le test";
   diagTest=setInterval(diagUI,1000);diagUI();
 });
 $("diagCopy").addEventListener("click",async()=>{const t=diagLines().map(([k,v])=>k+" : "+v).join("\n");try{await navigator.clipboard.writeText(t);$("diagCopy").textContent="Copié ✓"}catch(e){$("diagCopy").textContent="Copie impossible"}});
 setInterval(()=>{if(!$("v-set").hidden)diagUI()},2000);
+
+/* ---------- Altitude fiable : relief IGN (France, ~1 m) ou Open-Meteo (monde, ~30-90 m de maille) ----------
+   L'altitude du GPS d'un téléphone est imprécise (±10-20 m) et souvent mesurée au-dessus de l'ellipsoïde,
+   pas du niveau de la mer (environ +45-50 m en France) : on la remplace par l'altitude des cartes du relief. */
+let ignDown=false,hereAlt=null,hereAltAt=0,hereAltPos=null;
+async function demElev(pts){
+  const out=new Array(pts.length).fill(null);
+  for(let i=0;i<pts.length;i+=100){
+    const ch=pts.slice(i,i+100);let vals=null,src="IGN";
+    if(!ignDown){
+      try{
+        const r=await fetch("https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?lon="+ch.map(p=>p[1].toFixed(6)).join("|")+"&lat="+ch.map(p=>p[0].toFixed(6)).join("|")+"&resource=ign_rge_alti_wld&delimiter=|&zonly=true");
+        if(!r.ok)throw 0;const j=await r.json();vals=(j.elevations||[]).map(z=>typeof z==="number"&&z>-1000?z:null);
+      }catch(e){ignDown=true;vals=null}
+    }
+    if(!vals||vals.length!==ch.length||vals.some(v=>v==null)){
+      try{
+        const r=await fetch("https://api.open-meteo.com/v1/elevation?latitude="+ch.map(p=>p[0].toFixed(5)).join(",")+"&longitude="+ch.map(p=>p[1].toFixed(5)).join(","));
+        const j=await r.json(),om=j.elevation||[];
+        vals=ch.map((p,k)=>vals&&vals[k]!=null?vals[k]:(typeof om[k]==="number"?om[k]:null));if(!vals.some(v=>v!=null))vals=null;src="Open-Meteo";
+      }catch(e){}
+    }
+    if(vals)vals.forEach((v,k)=>{out[i+k]=v});
+    out.src=out.src||src;
+  }
+  return out;
+}
+function gainOf(z,h){let g=0,l=0,ref=null;for(const v of z){if(v==null)continue;if(ref==null){ref=v;continue}const d=v-ref;if(d>h){g+=d;ref=v}else if(d<-h){l-=d;ref=v}}return{g,l}}
+// pendant la sortie : un point tous les 40 m, envoyés par paquets de 10
+let demQ=[],demBusy=false,demLastFlush=0;
+function demSample(pt){
+  if(!ride||ride.demo)return;
+  const last=ride.demLastPt;
+  if(last&&hav(last,pt)<40)return;
+  ride.demLastPt={lat:pt.lat,lon:pt.lon};demQ.push([pt.lat,pt.lon]);
+  if(demQ.length>=10||Date.now()-demLastFlush>30000)demFlush();
+}
+async function demFlush(){
+  if(demBusy||!demQ.length||!ride)return;demBusy=true;demLastFlush=Date.now();
+  const batch=demQ.splice(0,demQ.length),r=ride;
+  try{
+    const z=await demElev(batch);
+    r.dem=r.dem||[];z.forEach(v=>{if(v!=null)r.dem.push(Math.round(v*10)/10)});
+    if(r.dem.length){r.altDem=r.dem[r.dem.length-1];const{g}=gainOf(r.dem,2);r.gainDem=g;if(r.dem.length>=2)r.gain=g}
+    render();
+  }catch(e){demQ.unshift(...batch)}
+  demBusy=false;
+}
+// à la fin : altitude du relief pour tout le tracé (profil, D+, D−)
+async function demFix(r){
+  if(!r||!r.pts||r.pts.length<2||r.demo)return false;
+  const c=rideCum(r),tot=c[c.length-1],step=Math.max(25,tot/900),idx=[0];
+  for(let i=1;i<r.pts.length;i++)if(c[i]-c[idx[idx.length-1]]>=step)idx.push(i);
+  if(idx[idx.length-1]!==r.pts.length-1)idx.push(r.pts.length-1);
+  const z=await demElev(idx.map(i=>[r.pts[i][0],r.pts[i][1]]));
+  if(z.filter(v=>v!=null).length<2)return false;
+  for(let k=0;k<idx.length-1;k++){
+    const a=idx[k],b=idx[k+1],za=z[k],zb=z[k+1];if(za==null||zb==null)continue;
+    for(let i=a;i<=b;i++){const t=c[b]>c[a]?(c[i]-c[a])/(c[b]-c[a]):0;r.pts[i][2]=Math.round((za+(zb-za)*t)*10)/10}
+  }
+  r.gain=gainOf(z,2).g;r.altSrc=z.src||"IGN";delete r._kc;delete r._cum;
+  return true;
+}
+// parcours sans altitude (service de secours) : relief le long du tracé
+async function demLine(res){
+  const L=res.line,step=Math.max(1,Math.ceil(L.length/300)),idx=L.map((p,i)=>i).filter(i=>i%step===0||i===L.length-1);
+  const z=await demElev(idx.map(i=>[L[i][0],L[i][1]]));
+  if(z.filter(v=>v!=null).length<2)return;
+  idx.forEach((i,k)=>{if(z[k]!=null)L[i][2]=Math.round(z[k])});
+  res.gain=gainOf(z,2).g;
+}
+// altitude de l'endroit où tu es, même à l'arrêt
+async function hereAltUpdate(f){
+  if(!f||(hereAltPos&&hav(hereAltPos,f)<50&&Date.now()-hereAltAt<120000))return;
+  hereAltAt=Date.now();hereAltPos={lat:f.lat,lon:f.lon};
+  try{const z=await demElev([[f.lat,f.lon]]);if(z[0]!=null){hereAlt=z[0];if(!ride)render()}}catch(e){}
+}
+$("dAlt").addEventListener("click",async()=>{
+  if(!curR)return;const b=$("dAlt");b.textContent="Correction…";
+  const ok=await demFix(curR);
+  if(ok){const{_cum,_b5,...clean}=curR;await saveRide(clean);b.hidden=true;openDetail(curR)}
+  b.textContent=ok?"Corriger l'altitude":"Correction impossible (réseau ?)";
+});
 
 /* ---------- Sauvegarde / restauration ---------- */
 $("sOdo").value=+cfg.odoStart||"";
