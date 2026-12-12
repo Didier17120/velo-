@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f1512">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Vélo GPS</title>
+<title>Ditch Cycle</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="application-name" content="Vélo GPS">
-<meta name="claude:search" content="Compteur de vélo GPS dans le navigateur : vitesse en direct, distance, durée, altitude, dénivelé et tracé. On prépare un parcours en posant des points de passage sur une carte, avec calcul d'itinéraire vélo, puis on le suit en roulant avec la distance restante et une alerte hors parcours. Sorties et parcours s'exportent en GPX. Style écran de compteur de vélo, grands chiffres sur fond sombre.">
+<meta name="application-name" content="Ditch Cycle">
+<meta name="apple-mobile-web-app-title" content="Ditch Cycle">
+<meta name="claude:search" content="Ditch Cycle, compteur de vélo GPS dans le navigateur : vitesse en direct, distance, durée, altitude, dénivelé et tracé. On prépare un parcours en posant des points de passage sur une carte, avec calcul d'itinéraire vélo, puis on le suit en roulant avec la distance restante et une alerte hors parcours. Sorties et parcours s'exportent en GPX. Style écran de compteur de vélo, grands chiffres sur fond sombre.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
@@ -44,7 +45,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-o
 .dot.ok{background:var(--go)}.dot.mid{background:var(--acc)}.dot.bad{background:var(--stop)}
 </style>
 <header class="top">
-  <h1>Compteur Vélo</h1>
+  <h1>Ditch Cycle</h1>
   <div class="gps"><span class="dot" id="gdot"></span><span id="gtxt">GPS inactif</span></div>
 </header>
 
@@ -80,7 +81,7 @@ body.riding .act{display:none}
 .inst{display:flex;align-items:center;gap:8px;background:var(--acc);color:#111;border-radius:16px;padding:8px 8px 8px 14px;margin-bottom:10px;font-weight:600;font-size:15px}
 .inst span{flex:1}.inst button{min-height:42px;background:#111814;color:#fff;font-size:15px}.inst button.x{background:transparent;color:#111;padding:0 10px;font-size:22px}
 </style>
-<div class="inst" id="inst" hidden><span>Installer Vélo GPS sur ton écran d'accueil</span><button type="button" id="instGo">Installer</button><button type="button" class="x" id="instX" aria-label="Masquer">×</button></div>
+<div class="inst" id="inst" hidden><span>Installer Ditch Cycle sur ton écran d'accueil</span><button type="button" id="instGo">Installer</button><button type="button" class="x" id="instX" aria-label="Masquer">×</button></div>
 <div class="hero">
   <button type="button" class="sosb" id="bSos" aria-label="Urgence et position GPS">SOS</button>
   <button type="button" class="mute" id="bMute" aria-label="Couper ou activer la voix"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button>
@@ -436,7 +437,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Vélo GPS · <b>version 11</b> du 11 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 12</b> du 12 décembre 2026</p>
 </section>
 
 <style>
@@ -998,7 +999,7 @@ function closeDetail(){$("detail").hidden=true;document.body.style.overflow="";c
 $("dClose").addEventListener("click",closeDetail);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("detail").hidden)closeDetail()});
 $("dName").addEventListener("change",()=>{if(!curR)return;const v=$("dName").value.trim().slice(0,80);curR.name=v||undefined;const{_cum,_b5,...clean}=curR;saveRide(clean)});
-function fileBase(r){const d=new Date(r.start);return`sortie-velo-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+function fileBase(r){const d=new Date(r.start);return`ditch-cycle-sortie-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 $("dGpx").addEventListener("click",()=>curR&&save(fileBase(curR)+".gpx",gpx(curR),"application/gpx+xml"));
 $("dCsv").addEventListener("click",()=>curR&&save(fileBase(curR)+".csv",csv(curR),"text/csv"));
 $("dRoute").addEventListener("click",()=>{
@@ -1014,7 +1015,7 @@ $("dDel").addEventListener("click",async e=>{
 });
 function gpx(r){
   const t=p=>new Date(p[3]).toISOString();
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur Velo" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><time>${new Date(r.start).toISOString()}</time></metadata>\n<trk><name>Sortie velo ${new Date(r.start).toLocaleDateString("fr-FR")}</name><type>cycling</type><trkseg>\n`+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ditch Cycle" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><time>${new Date(r.start).toISOString()}</time></metadata>\n<trk><name>Sortie velo ${new Date(r.start).toLocaleDateString("fr-FR")}</name><type>cycling</type><trkseg>\n`+
   r.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}">${p[2]!=null?`<ele>${p[2]}</ele>`:""}<time>${t(p)}</time></trkpt>`).join("\n")+`\n</trkseg></trk>\n</gpx>\n`;
 }
 function csv(r){return "heure;latitude;longitude;altitude_m;vitesse_kmh\n"+r.pts.map(p=>[new Date(p[3]).toISOString(),p[0],p[1],p[2]??"",p[4]].join(";")).join("\n")}
@@ -1342,7 +1343,7 @@ $("pImp").addEventListener("change",async e=>{
   }catch(err){pMsg("Ce fichier n'a pas pu être lu comme un GPX.")}
 });
 function routeGpx(r){
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur Velo" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(r.name)}</name><type>cycling</type><trkseg>\n`+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ditch Cycle" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(r.name)}</name><type>cycling</type><trkseg>\n`+
   r.line.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}">${p[2]!=null?`<ele>${p[2]}</ele>`:""}</trkpt>`).join("\n")+`\n</trkseg></trk>\n</gpx>\n`;
 }
 function renderRoutes(){
@@ -1583,14 +1584,16 @@ let wx=store.get("velo.wx",null),wxAt=0;
 const WMO={0:"Ciel dégagé",1:"Plutôt dégagé",2:"Éclaircies",3:"Couvert",45:"Brouillard",48:"Brouillard givrant",51:"Bruine légère",53:"Bruine",55:"Bruine forte",56:"Bruine verglaçante",57:"Bruine verglaçante",61:"Pluie faible",63:"Pluie",65:"Forte pluie",66:"Pluie verglaçante",67:"Pluie verglaçante",71:"Neige faible",73:"Neige",75:"Forte neige",77:"Grésil",80:"Averses",81:"Averses",82:"Fortes averses",85:"Averses de neige",86:"Averses de neige",95:"Orage",96:"Orage et grêle",99:"Orage et grêle"};
 const CARDS=["nord","nord-est","est","sud-est","sud","sud-ouest","ouest","nord-ouest"],CARDD=["du nord","du nord-est","d'est","du sud-est","du sud","du sud-ouest","d'ouest","du nord-ouest"],CARDL=["le nord","le nord-est","l'est","le sud-est","le sud","le sud-ouest","l'ouest","le nord-ouest"],CARDA=["N","NE","E","SE","S","SO","O","NO"];
 const cardIdx=d=>Math.round((((d%360)+360)%360)/45)%8;
+function inFrance(f){return f.lat>41.3&&f.lat<51.2&&f.lon>-5.3&&f.lon<9.7&&!(f.lat<43.3&&f.lon<-1.8)&&!(f.lat>49.6&&f.lon>2.7&&f.lon<6.5&&f.lat>50.2)}
 async function loadWx(force){
   const f=lastFix;if(!f)return;
-  if(!force&&wx&&Date.now()-wx.at<20*60000&&hav(wx,f)<5000){if($("wx").hidden)renderWx();return}
+  const maxAge=(ride&&ride.running?10:20)*60000;
+  if(!force&&wx&&Date.now()-wx.at<maxAge&&hav(wx,f)<5000){if($("wx").hidden)renderWx();return}
   if(Date.now()-wxAt<60000)return;wxAt=Date.now();
   try{
-    const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh");
+    const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh"+(inFrance(f)?"&models=meteofrance_seamless":""));
     const j=await r.json();if(!j.current)throw 0;
-    wx={lat:f.lat,lon:f.lon,at:Date.now(),c:j.current,h:j.hourly};store.set("velo.wx",wx);renderWx();
+    wx={lat:f.lat,lon:f.lon,at:Date.now(),c:j.current,h:j.hourly,src:inFrance(f)?"Météo-France":"Open-Meteo"};store.set("velo.wx",wx);renderWx();
   }catch(e){if(wx)renderWx()}
 }
 function renderWx(){
@@ -1598,13 +1601,14 @@ function renderWx(){
   $("wx").hidden=false;
   $("wxT").textContent=Math.round(c.temperature_2m)+"°";
   $("wxD").textContent=(WMO[c.weather_code]||"Météo")+" · ressenti "+Math.round(c.apparent_temperature)+"°";
-  const age=Math.round((Date.now()-wx.at)/60000);$("wxAge").textContent=age<2?"à l'instant":"il y a "+(age<60?age+" min":Math.round(age/60)+" h");
+  const age=Math.round((Date.now()-wx.at)/60000);$("wxAge").textContent=(wx.src?wx.src+" · ":"")+(age<2?"à l'instant":"il y a "+(age<60?age+" min":Math.round(age/60)+" h"));
   $("wxArrow").style.transform="rotate("+Math.round(wd+180)+"deg)";
   $("wxW").textContent="Vent "+CARDD[cardIdx(wd)]+" "+Math.round(ws*u.d)+" "+u.sl+(gu>ws+10?" · rafales "+Math.round(gu*u.d):"");
   const h=wx.h||{},tm=h.time||[];
-  $("wxH").innerHTML=tm.slice(1,5).map((t,i)=>{const k=i+1;return"<div>"+esc(t.slice(11,13))+"h<b>"+Math.round(h.temperature_2m[k])+"°</b>"+(h.precipitation_probability&&h.precipitation_probability[k]!=null?esc(h.precipitation_probability[k])+" % pluie":"")+"</div>"}).join("");
+  $("wxH").innerHTML=tm.slice(1,5).map((t,i)=>{const k=i+1;return"<div>"+esc(t.slice(11,13))+"h<b>"+Math.round(h.temperature_2m[k])+"°</b>"+(h.precipitation_probability&&h.precipitation_probability[k]!=null?esc(h.precipitation_probability[k])+" % pluie":h.precipitation&&h.precipitation[k]!=null?(h.precipitation[k]>=0.1?esc(h.precipitation[k].toLocaleString("fr-FR",{maximumFractionDigits:1}))+" mm":"sec"):"")+"</div>"}).join("");
   const adv=[];
-  const ri=(h.precipitation_probability||[]).findIndex(p=>p>=50);
+  let ri=(h.precipitation_probability||[]).findIndex(p=>p!=null&&p>=50);
+  if(ri<0)ri=(h.precipitation||[]).findIndex((p,k)=>k>0&&p!=null&&p>=0.2);
   if(c.precipitation>0.1||[51,53,55,61,63,65,80,81,82,95,96,99].includes(c.weather_code))adv.push("Il pleut en ce moment.");
   else if(ri>=0&&tm[ri])adv.push("Pluie probable vers "+(+tm[ri].slice(11,13))+"h.");
   if(ws>=25)adv.push("Vent fort : pars face au vent, tu rentreras vent dans le dos.");
@@ -1820,7 +1824,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","11 du 11 décembre 2026"],
+    ["Version","12 du 12 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
@@ -1941,7 +1945,7 @@ $("sMapHd").value=cfg.mapHd;$("sMapHd").addEventListener("change",()=>{cfg.mapHd
 $("sOdo").addEventListener("change",()=>{cfg.odoStart=Math.max(0,+$("sOdo").value||0);store.set("velo.cfg",cfg);renderHist()});
 $("bBak").addEventListener("click",()=>{
   const clean=rides.map(({_cum,_b5,...r})=>r),d=new Date();
-  save(`velo-sauvegarde-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.json`,JSON.stringify({app:"compteur-velo",version:1,date:Date.now(),cfg,rides:clean,routes}),"application/json");
+  save(`ditch-cycle-sauvegarde-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.json`,JSON.stringify({app:"compteur-velo",version:1,date:Date.now(),cfg,rides:clean,routes}),"application/json");
   $("bMsg").textContent=clean.length+" sorties et "+routes.length+" parcours sauvegardés.";
 });
 $("bRes").addEventListener("change",async e=>{
