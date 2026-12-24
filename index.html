@@ -437,7 +437,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 12</b> du 12 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 13</b> du 24 décembre 2026</p>
 </section>
 
 <style>
@@ -1824,7 +1824,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","12 du 12 décembre 2026"],
+    ["Version","13 du 24 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
@@ -1956,8 +1956,15 @@ $("bRes").addEventListener("change",async e=>{
     for(const r of j.rides){if(r&&r.id&&Array.isArray(r.pts)&&!rides.some(x=>x.id===r.id)){rides.push(r);n++;if(useDB)await DB.put(r)}}
     rides.sort((a,b)=>b.start-a.start);if(!useDB)store.set("velo.rides",rides);
     for(const r of j.routes||[]){if(r&&r.id&&Array.isArray(r.line)&&!routes.some(x=>x.id===r.id)){routes.push(r);m++}}
+    let rs=false;
+    if(j.cfg&&typeof j.cfg==="object"){   // réglages : profil, contact d'urgence, domicile, voix, unités…
+      const keep=["instHide"];for(const k in j.cfg){if(!keep.includes(k)&&Object.prototype.hasOwnProperty.call(cfg,k)||["home","odoStart","sosName","sosTel","sex","age","height","weight"].includes(k)){cfg[k]=j.cfg[k];rs=true}}
+      store.set("velo.cfg",cfg);
+      for(const[k,id]of[["unit","sUnit"],["pause","sPause"],["acc","sAcc"],["wake","sWake"],["voice","sVoice"],["vKm","sVKm"],["vMin","sVMin"],["vRate","sVRate"],["sex","sSex"],["age","sAge"],["height","sHeight"],["weight","sWeight"],["sosName","sSosName"],["sosTel","sSosTel"],["fall","sFall"],["mapHd","sMapHd"]])if($(id))$(id).value=cfg[k]||"";
+      $("sOdo").value=+cfg.odoStart||"";homeUI();muteUI();actUI();rides.forEach(r=>{delete r._kc});render();
+    }
     store.set("velo.routes",routes);
-    $("bMsg").textContent=`Restauré : ${n} sortie${n>1?"s":""} et ${m} parcours ajoutés (les doublons sont ignorés).`;renderHist();
+    $("bMsg").textContent=`Restauré : ${n} sortie${n>1?"s":""}, ${m} parcours${rs?" et tes réglages (profil, contact, domicile…)":""}. Les doublons sont ignorés.`;renderHist();renderRoutes();
   }catch(err){$("bMsg").textContent="Ce fichier n'est pas une sauvegarde de l'appli."}
 });
 $("bDemo").addEventListener("click",async()=>{const d=rides.filter(r=>r.demo);for(const r of d)await removeRide(r);$("bMsg").textContent=d.length?d.length+" sortie(s) de démo supprimée(s).":"Aucune sortie de démo.";renderHist()});
