@@ -56,6 +56,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-o
 .act button{min-height:40px;font-size:15px;padding:0 14px;background:transparent;border-radius:9px}
 .act button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 body.riding .act{display:none}
+body.riding .hero{padding-top:54px!important}
 .inp{width:110px;font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;text-align:right}
 .mute{position:absolute;right:8px;top:8px;width:48px;padding:0;display:grid;place-items:center;background:var(--bg);border:1px solid var(--line)}
 .mute svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -158,7 +159,7 @@ body.riding .wx{display:none!important}
 .rbar .rt b{display:block;color:var(--ink);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rbar .rem{font-size:28px;white-space:nowrap}
 .rbar button{min-height:40px;padding:0 12px;background:var(--bg);border:1px solid var(--line);font-size:14px}
-.on{color:var(--go)!important}.off{color:var(--stop)!important;font-weight:600}
+.rt .on{color:var(--go)!important}.rt .off{color:var(--stop)!important;font-weight:600}
 </style>
 <div class="rbar" id="rbar" hidden>
   <div class="rt"><b id="rName"></b><span id="rStat">Sur le parcours</span></div>
@@ -388,7 +389,17 @@ table.sp tr.best td{color:var(--go);font-weight:600}
   <div class="shead"><button type="button" id="dClose" aria-label="Fermer">‹ Retour</button><input id="dName" aria-label="Nom de la sortie"></div>
   <div class="sdate" id="dDate"></div>
   <div class="grid" id="dStats"></div>
-  <div class="fig"><canvas id="dTrack"></canvas><span class="lab">Tracé</span></div>
+<style>
+.dmap{isolation:isolate;position:relative;height:min(52vh,420px);min-height:260px;border-radius:16px;overflow:hidden;border:1px solid var(--line);margin-top:10px;background:var(--panel)}
+#dMap{position:absolute;inset:0}
+.dleg{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);margin:6px 2px 0;flex-wrap:wrap}
+.dleg i{display:inline-block;width:26px;height:6px;border-radius:3px}
+.redo{width:100%;min-height:56px;margin-top:10px;background:var(--go);color:#fff;font-size:18px;border-radius:16px}
+</style>
+  <button type="button" class="redo" id="dRedo">Refaire ce trajet</button>
+  <div class="dmap" id="dMapBox"><div id="dMap"></div></div>
+  <div class="dleg" id="dLeg"></div>
+  <div class="fig" id="dTrackFig"><canvas id="dTrack"></canvas><span class="lab">Tracé</span></div>
   <div class="fig" style="height:170px"><canvas id="dProf"></canvas><span class="lab" id="dProfL">Vitesse et altitude</span></div>
   <div id="dSplits"></div>
   <div class="ride" style="cursor:default;margin-top:10px"><div class="a" style="margin-top:0"><button type="button" id="dGpx">Export GPX</button><button type="button" id="dCsv">Export CSV</button><button type="button" id="dRoute">En faire un parcours</button><button type="button" id="dAlt">Corriger l'altitude</button><button type="button" class="del" id="dDel">Supprimer</button></div></div>
@@ -437,7 +448,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 13</b> du 24 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 14</b> du 24 décembre 2026</p>
 </section>
 
 <style>
@@ -952,7 +963,8 @@ function renderHist(){
     const head=(per==="year"||per==="all")&&m!==lastM?`<div class="mhead">${esc(m)}</div>`:"";lastM=m;
     return head+`<article class="ride" data-open="${r.id}" tabindex="0"><h3>${esc(rideTitle(r))}${r.demo?" · démo":""}</h3>
     <div class="sdate" style="margin:0 0 4px">${esc(dt.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}))} · ${esc(dt.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}${r.route?" · "+esc(r.route):""}</div>
-    <div class="m"><span><b>${f2(r.dist/1000*u.d)}</b> ${u.dl}</span><span><b>${hms(r.moving)}</b></span><span><b>${f1(avg*u.d)}</b> moy.</span><span><b>${f1(r.max*u.d)}</b> max</span><span><b>${Math.round(r.gain||0)}</b> m D+</span>${rideKcal(r)!=null?`<span><b>${Math.round(rideKcal(r))}</b> kcal</span>`:""}</div></article>`}).join("");
+    <div class="m"><span><b>${f2(r.dist/1000*u.d)}</b> ${u.dl}</span><span><b>${hms(r.moving)}</b></span><span><b>${f1(avg*u.d)}</b> moy.</span><span><b>${f1(r.max*u.d)}</b> max</span><span><b>${Math.round(r.gain||0)}</b> m D+</span>${rideKcal(r)!=null?`<span><b>${Math.round(rideKcal(r))}</b> kcal</span>`:""}</div>
+    <div class="a"><button type="button" data-redo="${r.id}" style="background:var(--go);color:#fff;border:0">Refaire ce trajet</button><button type="button" data-open="${r.id}">Voir sur la carte</button></div></article>`}).join("");
 }
 $("actF").addEventListener("click",e=>{const b=e.target.closest("button[data-f]");if(!b)return;actF=b.dataset.f;renderHist()});
 $("per").addEventListener("click",e=>{const b=e.target.closest("button[data-p]");if(!b)return;per=b.dataset.p;perOff=0;renderHist()});
@@ -960,7 +972,7 @@ $("pPrev").addEventListener("click",()=>{perOff--;renderHist()});
 $("pNext").addEventListener("click",()=>{if(perOff<0){perOff++;renderHist()}});
 $("bars").addEventListener("click",e=>{const b=e.target.closest(".bar");if(!b)return;per=b.dataset.type;perOff=+b.dataset.off;renderHist()});
 function openFrom(e){const el=e.target.closest("[data-open]");if(!el)return;const r=rides.find(x=>String(x.id)===el.dataset.open);if(r)openDetail(r)}
-$("list").addEventListener("click",openFrom);$("recs").addEventListener("click",openFrom);
+$("list").addEventListener("click",e=>{const b=e.target.closest("button[data-redo]");if(b){e.stopPropagation();const r=rides.find(x=>String(x.id)===b.dataset.redo);if(r)redoRide(r);return}openFrom(e)});$("recs").addEventListener("click",openFrom);
 $("list").addEventListener("keydown",e=>{if(e.key==="Enter")openFrom(e)});
 
 /* ---------- Fiche d'une sortie ---------- */
@@ -980,6 +992,7 @@ function openDetail(r){
   }else $("dSplits").innerHTML="";
   $("detail").hidden=false;$("detail").scrollTop=0;document.body.style.overflow="hidden";
   requestAnimationFrame(drawDetail);
+  setTimeout(()=>detailMap(r),60);
 }
 function drawDetail(){
   if(!curR||$("detail").hidden)return;const r=curR,u=U();
@@ -995,6 +1008,42 @@ function drawDetail(){
   }
 }
 const dRO=new ResizeObserver(drawDetail);dRO.observe($("dTrack"));
+/* carte de la sortie, colorée selon la vitesse */
+let dMapObj=null,dMapLayer=null,dMapBase=null,dMapBaseK=null;
+const SPDCOL=["#1c7ed6","#12b886","#fab005","#fd7e14","#e03131"];
+function detailMap(r){
+  if(!window.L||!r||!r.pts||r.pts.length<2){$("dMapBox").hidden=true;$("dLeg").textContent="";$("dTrackFig").hidden=false;return}
+  $("dMapBox").hidden=false;$("dTrackFig").hidden=true;
+  try{
+    if(!dMapObj){dMapObj=L.map("dMap",{zoomControl:true});dMapLayer=L.layerGroup().addTo(dMapObj)}
+    if(dMapBaseK!==cfg.base){if(dMapBase)dMapObj.removeLayer(dMapBase);dMapBase=makeBase(cfg.base).addTo(dMapObj);dMapBaseK=cfg.base}
+    dMapObj.invalidateSize(false);dMapLayer.clearLayers();
+    const u=U(),sp=r.pts.map(p=>p[4]||0).filter(v=>v>0).sort((a,b)=>a-b);
+    const q=k=>sp.length?sp[Math.min(sp.length-1,Math.floor(sp.length*k))]:0,cuts=[q(.2),q(.4),q(.6),q(.8)];
+    const bin=v=>cuts.findIndex(c=>v<=c)<0?4:cuts.findIndex(c=>v<=c);
+    const ll=r.pts.map(p=>[p[0],p[1]]),W=Math.max(5,Math.round(r.pts.length/150)),sm=[];   // vitesse lissée sur ~1/150e du trajet
+    {let acc=0,n=0;const v=r.pts.map(p=>p[4]||0);for(let i=0;i<v.length;i++){const a=Math.max(0,i-W),b=Math.min(v.length-1,i+W);if(i===0){for(let k=a;k<=b;k++){acc+=v[k];n++}}else{const pa=i-W-1,pb=i+W;if(pa>=0){acc-=v[pa];n--}if(pb<v.length){acc+=v[pb];n++}}sm.push(acc/n)}}
+    dMapLayer.addLayer(L.polyline(ll,{color:"#fff",weight:10,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}));
+    let run=[ll[0]],cb=bin(sm[0]);
+    for(let i=1;i<r.pts.length;i++){const b=bin(sm[i]);run.push(ll[i]);if(b!==cb||i===r.pts.length-1){dMapLayer.addLayer(L.polyline(run,{color:SPDCOL[cb],weight:6,opacity:1,lineCap:"round",lineJoin:"round",interactive:false}));run=[ll[i]];cb=b}}
+    const dot=(p,c,t)=>L.circleMarker(p,{radius:8,color:"#fff",weight:3,fillColor:c,fillOpacity:1}).bindTooltip(t,{permanent:false});
+    dMapLayer.addLayer(dot(ll[0],"#2f9e44","Départ"));dMapLayer.addLayer(dot(ll[ll.length-1],"#111814","Arrivée"));
+    dMapObj.fitBounds(L.latLngBounds(ll),{padding:[24,24]});
+    const f=v=>Math.round(v*u.d);
+    $("dLeg").innerHTML="Vitesse ("+esc(u.sl)+") : "+SPDCOL.map((c,i)=>`<span><i style="background:${c}"></i> ${i===0?"&lt; "+f(cuts[0]):i===4?"&gt; "+f(cuts[3]):f(cuts[i-1])+"–"+f(cuts[i])}</span>`).join(" ");
+  }catch(e){$("dMapBox").hidden=true;$("dTrackFig").hidden=false}
+}
+function redoRide(r){
+  if(!r||!r.pts||r.pts.length<2)return;
+  const step=Math.max(1,Math.ceil(r.pts.length/1500)),line=r.pts.filter((p,i)=>i%step===0||i===r.pts.length-1).map(p=>[p[0],p[1],p[2]!=null?Math.round(p[2]):null]);
+  const nm="Refaire : "+rideTitle(r)+" du "+new Date(r.start).toLocaleDateString("fr-FR");
+  setActive({id:Date.now(),name:nm,line,wps:[[line[0][0],line[0][1]],[line[line.length-1][0],line[line.length-1][1]]],dist:lineDist(line),gain:r.gain});
+  if(!ride){cfg.act=isWalk(r)?"walk":"bike";store.set("velo.cfg",cfg);actUI()}
+  if(!$("detail").hidden){$("detail").hidden=true;document.body.style.overflow="";curR=null}
+  show("ride");window.scrollTo(0,0);
+  say("Parcours chargé : "+spDist(lineDist(line))+". Va au point de départ, puis appuie sur Démarrer.",true);
+}
+$("dRedo").addEventListener("click",()=>redoRide(curR));
 function closeDetail(){$("detail").hidden=true;document.body.style.overflow="";curR=null;renderHist()}
 $("dClose").addEventListener("click",closeDetail);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("detail").hidden)closeDetail()});
@@ -1447,6 +1496,8 @@ function turnLabel(a){const s=a>0?"à droite":"à gauche",x=Math.abs(a);return x
 function fmtD(m){if(cfg.unit==="mi")return m<160?Math.round(m*3.281/10)*10+" ft":f1(m/1609.34)+" mi";return m<1000?Math.max(10,Math.round(m/10)*10)+" m":f1(m/1000)+" km"}
 
 /* ---------- Carte de navigation : suit la position, sens de la marche en haut ---------- */
+let navTrailBg=null;
+function navTrailRestore(){if(!nav||!ride||!ride.pts)return;const ll=ride.pts.map(p=>[p[0],p[1]]);navTrail.setLatLngs(ll);navTrailBg.setLatLngs(ll)}
 let nav=null,navRoute=null,navTrail=null,navMe=null,navHead=0,navRot=0,navUp=cfg.navUp!=="0",navZoom=+cfg.navZoom||16,hPrev=null,navFix=null;
 function sizeNav(){
   const b=$("nav"),w=b.clientWidth,h=b.clientHeight;if(!w||!h)return;
@@ -1462,7 +1513,8 @@ function initNav(){
     nav.createPane("base").style.zIndex=200;
     setNavBase(cfg.base);
     navRoute=L.polyline([],{color:"#3b6cf0",weight:8,opacity:.55,interactive:false}).addTo(nav);
-    navTrail=L.polyline([],{color:"#f5c400",weight:5,interactive:false}).addTo(nav);
+    navTrailBg=L.polyline([],{color:"#fff",weight:11,opacity:.85,interactive:false,lineCap:"round",lineJoin:"round"}).addTo(nav);
+    navTrail=L.polyline([],{color:"#ff5a1f",weight:6,opacity:1,interactive:false,lineCap:"round",lineJoin:"round"}).addTo(nav);
     navMe=L.marker([0,0],{interactive:false,keyboard:false,icon:L.divIcon({className:"wpi me",html:'<svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 16.5 4 21z" fill="#1a73e8" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>',iconSize:[38,38],iconAnchor:[19,19]})});
     $("nMode").textContent=navUp?"Cap":"Nord";
     const navRO=new ResizeObserver(()=>{sizeNav();if(navFix)navCenter();else navOverview()});navRO.observe($("nav"));
@@ -1487,7 +1539,7 @@ function navCenter(){
   const p=navFix,h=$("nav").clientHeight,mpp=40075016.686*Math.cos(p.lat*Math.PI/180)/2**(navZoom+8);
   let c=[p.lat,p.lon];
   if(navUp){ // décale le centre vers l'avant : on voit plus de route devant que derrière
-    const ahead=h*0.22*mpp,r=Math.PI/180;
+    const ahead=h*0.1*mpp,r=Math.PI/180;
     c=[p.lat+Math.cos(navHead*r)*ahead/111320,p.lon+Math.sin(navHead*r)*ahead/(111320*Math.cos(p.lat*r))];
   }
   if(nav.getZoom()===navZoom&&nav.getCenter().distanceTo(c)<400)nav.panTo(c,{animate:true,duration:0.8,easeLinearity:1,noMoveStart:true});else nav.setView(c,navZoom,{animate:false});
@@ -1507,11 +1559,11 @@ function navUpdate(pt,v){
   if(tgt!=null)navHead=(navHead+angDiff(tgt,navHead)*(navFix?0.45:1)+360)%360;
   navFix={lat:pt.lat,lon:pt.lon};
   navMe.setLatLng([pt.lat,pt.lon]);if(!nav.hasLayer(navMe))navMe.addTo(nav);
-  navTrail.addLatLng([pt.lat,pt.lon]);
+  navTrail.addLatLng([pt.lat,pt.lon]);navTrailBg.addLatLng([pt.lat,pt.lon]);
   $("navMsg").hidden=true;
   navCenter();
 }
-function navReset(){if(!nav)return;navFix=null;hPrev=null;navTrail.setLatLngs([]);if(nav.hasLayer(navMe))nav.removeLayer(navMe);$("turn").hidden=true;$("navMsg").textContent="La carte te suivra dès que le GPS te localise.";navOverview()}
+function navReset(){if(!nav)return;navFix=null;hPrev=null;navTrail.setLatLngs([]);navTrailBg.setLatLngs([]);if(nav.hasLayer(navMe))nav.removeLayer(navMe);$("turn").hidden=true;$("navMsg").textContent="La carte te suivra dès que le GPS te localise.";navOverview()}
 $("nPlus").addEventListener("click",()=>{navZoom=Math.min(20,navZoom+1);cfg.navZoom=navZoom;store.set("velo.cfg",cfg);navFix?navCenter():nav&&nav.zoomIn()});
 $("nMinus").addEventListener("click",()=>{navZoom=Math.max(11,navZoom-1);cfg.navZoom=navZoom;store.set("velo.cfg",cfg);navFix?navCenter():nav&&nav.zoomOut()});
 $("nBase").addEventListener("click",()=>{$("navMenu").hidden=!$("navMenu").hidden});
@@ -1824,7 +1876,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","13 du 24 décembre 2026"],
+    ["Version","14 du 24 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
@@ -1970,7 +2022,7 @@ $("bRes").addEventListener("change",async e=>{
 $("bDemo").addEventListener("click",async()=>{const d=rides.filter(r=>r.demo);for(const r of d)await removeRide(r);$("bMsg").textContent=d.length?d.length+" sortie(s) de démo supprimée(s).":"Aucune sortie de démo.";renderHist()});
 /* Reprise d'une sortie interrompue (onglet fermé, batterie…) */
 const cur=store.get("velo.cur",null);
-if(cur&&cur.pts&&cur.pts.length>1){ride=cur;ride.running=false;ride.cur=0;$("state").textContent="Sortie interrompue récupérée — Reprendre ou Terminer"}
+if(cur&&cur.pts&&cur.pts.length>1){ride=cur;ride.running=false;ride.cur=0;$("state").textContent="Sortie interrompue récupérée — Reprendre ou Terminer";setTimeout(navTrailRestore,300)}
 render();setState();if(ride)$("state").textContent="Sortie interrompue récupérée — Reprendre ou Terminer";drawTrack();drawSpeed();renderHist();
 initDB();
 /* ---------- Application installable ---------- */
