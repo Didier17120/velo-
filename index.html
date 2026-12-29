@@ -104,7 +104,8 @@ body.riding .wx{display:none!important}
 .wxh{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;text-align:center;font-size:13px;color:var(--mute)}
 .wxh div{background:var(--bg);border-radius:10px;padding:6px 2px}.wxh b{display:block;color:var(--ink);font-size:17px;font-family:"Barlow Condensed",sans-serif}
 .wxa{margin:8px 0 0;font-size:14px;font-weight:600;color:var(--ink)}
-.wxr{background:transparent;border:0;min-height:36px;padding:0 6px;font-size:13px;color:var(--mute)}
+.wxr{background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 10px;font-size:13px;color:var(--ink);white-space:nowrap}
+.wxr:disabled{opacity:.7}
 .windp{display:flex;width:fit-content;align-items:center;gap:6px;margin:6px auto 0;padding:4px 12px;border-radius:20px;background:var(--bg);font-weight:600;font-size:14px}
 .windp svg{width:18px;height:18px;fill:#1c7ed6}
 #v-ride #wx{order:2}
@@ -448,7 +449,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 15</b> du 29 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 16</b> du 29 décembre 2026</p>
 </section>
 
 <style>
@@ -1654,15 +1655,16 @@ const CARDS=["nord","nord-est","est","sud-est","sud","sud-ouest","ouest","nord-o
 const cardIdx=d=>Math.round((((d%360)+360)%360)/45)%8;
 function inFrance(f){return f.lat>41.3&&f.lat<51.2&&f.lon>-5.3&&f.lon<9.7&&!(f.lat<43.3&&f.lon<-1.8)&&!(f.lat>49.6&&f.lon>2.7&&f.lon<6.5&&f.lat>50.2)}
 async function loadWx(force){
-  const f=lastFix;if(!f)return;
+  const f=lastFix;if(!f)return false;
   const maxAge=(ride&&ride.running?10:20)*60000;
-  if(!force&&wx&&Date.now()-wx.at<maxAge&&hav(wx,f)<5000){if($("wx").hidden)renderWx();return}
-  if(Date.now()-wxAt<60000)return;wxAt=Date.now();
+  if(!force&&wx&&Date.now()-wx.at<maxAge&&hav(wx,f)<5000){if($("wx").hidden)renderWx();return true}
+  if(!force&&Date.now()-wxAt<60000)return false;wxAt=Date.now();
   try{
-    const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh"+(inFrance(f)?"&models=meteofrance_seamless":""));
+    const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh"+(inFrance(f)?"&models=meteofrance_seamless":""),{cache:"no-store"});
     const j=await r.json();if(!j.current)throw 0;
     wx={lat:f.lat,lon:f.lon,at:Date.now(),c:j.current,h:j.hourly,src:inFrance(f)?"Météo-France":"Open-Meteo"};store.set("velo.wx",wx);renderWx();
-  }catch(e){if(wx)renderWx()}
+    return true;
+  }catch(e){if(wx)renderWx();return false}
 }
 function renderWx(){
   if(!wx||!wx.c)return;const c=wx.c,u=U(),ws=c.wind_speed_10m,wd=c.wind_direction_10m,gu=c.wind_gusts_10m;
@@ -1692,7 +1694,18 @@ function windRel(){
   const txt=a<45?"Vent de face":a>135?"Vent dans le dos":"Vent de côté";
   return{txt,spd:Math.round(ws*u.d)+" "+u.sl,arrow:rel+180};
 }
-$("wxR").addEventListener("click",()=>{wxAt=0;if(lastFix)loadWx(true);else refreshFix()});
+$("wxR").addEventListener("click",async()=>{
+  const b=$("wxR");if(b.disabled)return;b.disabled=true;b.textContent="Mise à jour…";
+  let msg="";
+  try{
+    await getHere();                       // position récente (moins d'une minute), sinon nouvelle mesure GPS
+    const ok=await loadWx(true);
+    b.textContent=ok?"À jour ✓":"Échec";
+    if(!ok)msg="Météo indisponible pour le moment (réseau ?). Réessaie dans un instant.";
+  }catch(e){b.textContent="Échec";msg=(e&&e.message)||"Position introuvable."}
+  if(msg){$("wx").hidden=false;$("wxA").textContent=msg}
+  setTimeout(()=>{b.textContent="Actualiser";b.disabled=false},2500);
+});
 gen.wind=cfg.gWind!=="0";
 function gWindUI(){$("gWind").setAttribute("aria-pressed",gen.wind)}
 $("gWind").addEventListener("click",()=>{gen.wind=!gen.wind;cfg.gWind=gen.wind?"1":"0";store.set("velo.cfg",cfg);gWindUI()});
@@ -1892,7 +1905,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","15 du 29 décembre 2026"],
+    ["Version","16 du 29 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
