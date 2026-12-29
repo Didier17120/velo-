@@ -449,7 +449,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 16</b> du 29 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 17</b> du 29 décembre 2026</p>
 </section>
 
 <style>
@@ -1659,12 +1659,38 @@ async function loadWx(force){
   const maxAge=(ride&&ride.running?10:20)*60000;
   if(!force&&wx&&Date.now()-wx.at<maxAge&&hav(wx,f)<5000){if($("wx").hidden)renderWx();return true}
   if(!force&&Date.now()-wxAt<60000)return false;wxAt=Date.now();
-  try{
-    const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh"+(inFrance(f)?"&models=meteofrance_seamless":""),{cache:"no-store"});
-    const j=await r.json();if(!j.current)throw 0;
-    wx={lat:f.lat,lon:f.lon,at:Date.now(),c:j.current,h:j.hourly,src:inFrance(f)?"Météo-France":"Open-Meteo"};store.set("velo.wx",wx);renderWx();
-    return true;
-  }catch(e){if(wx)renderWx();return false}
+  wxErr="";
+  // 1) Open-Meteo (Météo-France en France) ; 2) Open-Meteo modèle par défaut ; 3) MET Norway en secours
+  const tries=inFrance(f)?[["&models=meteofrance_seamless","Météo-France"],["","Open-Meteo"]]:[["","Open-Meteo"]];
+  for(const[m,src]of tries){
+    try{
+      const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+f.lat.toFixed(3)+"&longitude="+f.lon.toFixed(3)+"&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_hours=8&timezone=auto&wind_speed_unit=kmh"+m,{cache:"no-store"});
+      const j=await r.json();
+      if(j.error||!j.current){wxErr=j.reason||("erreur "+r.status);if(/limit/i.test(wxErr))break;continue}
+      wx={lat:f.lat,lon:f.lon,at:Date.now(),c:j.current,h:j.hourly,src};store.set("velo.wx",wx);renderWx();
+      return true;
+    }catch(e){wxErr="pas de réponse"}
+  }
+  try{if(await loadMetNo(f))return true}catch(e){}
+  if(wx)renderWx();return false;
+}
+let wxErr="";
+// MET Norway (yr.no) : secours gratuit, sans clé ; on demande au plus une fois par heure
+const MET2WMO=[["thunder",95],["heavysnow",75],["lightsnow",71],["snow",73],["sleet",66],["heavyrainshowers",82],["lightrainshowers",80],["rainshowers",81],["heavyrain",65],["lightrain",61],["rain",63],["fog",45],["partlycloudy",2],["fair",1],["clearsky",0],["cloudy",3]];
+async function loadMetNo(f){
+  if(wx&&wx.src==="MET Norway"&&Date.now()-wx.at<3600000&&hav(wx,f)<5000){renderWx();return true}
+  const r=await fetch("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat="+f.lat.toFixed(4)+"&lon="+f.lon.toFixed(4));
+  if(!r.ok){wxErr+=" · MET Norway : erreur "+r.status;return false}
+  const j=await r.json(),ts=(j.properties&&j.properties.timeseries)||[];if(!ts.length)return false;
+  const code=sym=>{sym=(sym||"").replace(/_(day|night|polartwilight)$/,"");const m=MET2WMO.find(([k])=>sym.startsWith(k));return m?m[1]:3};
+  const d0=ts[0].data,inst=d0.instant.details,T=inst.air_temperature,V=(inst.wind_speed||0)*3.6;
+  const app=T<10&&V>4.8?13.12+0.6215*T-11.37*V**0.16+0.3965*T*V**0.16:T;
+  const n1=d0.next_1_hours||d0.next_6_hours||{};
+  const hrs=ts.slice(0,8),lt=t=>{const x=new Date(t);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0")+"T"+String(x.getHours()).padStart(2,"0")+":00"};
+  wx={lat:f.lat,lon:f.lon,at:Date.now(),src:"MET Norway",
+    c:{temperature_2m:T,apparent_temperature:app,precipitation:(n1.details&&n1.details.precipitation_amount)||0,weather_code:code(n1.summary&&n1.summary.symbol_code),wind_speed_10m:V,wind_direction_10m:inst.wind_from_direction||0,wind_gusts_10m:V},
+    h:{time:hrs.map(x=>lt(x.time)),temperature_2m:hrs.map(x=>x.data.instant.details.air_temperature),precipitation:hrs.map(x=>x.data.next_1_hours?x.data.next_1_hours.details.precipitation_amount:null),precipitation_probability:hrs.map(()=>null),weather_code:hrs.map(x=>code(x.data.next_1_hours&&x.data.next_1_hours.summary.symbol_code))}};
+  store.set("velo.wx",wx);renderWx();return true;
 }
 function renderWx(){
   if(!wx||!wx.c)return;const c=wx.c,u=U(),ws=c.wind_speed_10m,wd=c.wind_direction_10m,gu=c.wind_gusts_10m;
@@ -1701,7 +1727,7 @@ $("wxR").addEventListener("click",async()=>{
     await getHere();                       // position récente (moins d'une minute), sinon nouvelle mesure GPS
     const ok=await loadWx(true);
     b.textContent=ok?"À jour ✓":"Échec";
-    if(!ok)msg="Météo indisponible pour le moment (réseau ?). Réessaie dans un instant.";
+    if(!ok)msg="Météo indisponible pour le moment"+(wxErr?" ("+(/limit/i.test(wxErr)?"limite de demandes du service météo atteinte pour ton réseau":wxErr)+")":"")+". Réessaie plus tard.";
   }catch(e){b.textContent="Échec";msg=(e&&e.message)||"Position introuvable."}
   if(msg){$("wx").hidden=false;$("wxA").textContent=msg}
   setTimeout(()=>{b.textContent="Actualiser";b.disabled=false},2500);
@@ -1905,7 +1931,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","16 du 29 décembre 2026"],
+    ["Version","17 du 29 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
