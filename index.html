@@ -448,7 +448,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
 <p class="note" style="margin-top:0">Tes sorties et parcours sont gardés dans ce navigateur, sur ce téléphone. Fais une sauvegarde de temps en temps : elle te permet de tout récupérer sur un autre appareil ou après avoir vidé le navigateur. Exporte aussi tes sorties en GPX pour Strava, Komoot ou Garmin Connect.</p>
 <div class="tools"><button type="button" id="bBak">Sauvegarder toutes mes données</button><label class="file" style="display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font:600 14px Barlow,sans-serif;cursor:pointer">Restaurer une sauvegarde<input type="file" id="bRes" accept=".json,application/json"></label><button type="button" id="bDemo">Supprimer les sorties de démo</button></div>
 <p class="hint" id="bMsg"></p>
-<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 14</b> du 24 décembre 2026</p>
+<p class="hint" style="text-align:center;margin-top:20px">Ditch Cycle · <b>version 15</b> du 29 décembre 2026</p>
 </section>
 
 <style>
@@ -1433,16 +1433,32 @@ function setActive(r){
 }
 function follow(pt){
   if(!active||active.line.length<2)return;
-  const L2=active.line,k=Math.cos(pt.lat*Math.PI/180);
-  let best=Infinity,realOff=0,bi=0,bt=0;
-  for(let i=0;i<L2.length-1;i++){
-    const ax=(L2[i][1]-pt.lon)*111320*k,ay=(L2[i][0]-pt.lat)*110540,bx=(L2[i+1][1]-pt.lon)*111320*k,by=(L2[i+1][0]-pt.lat)*110540;
-    const dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;let t=len?-(ax*dx+ay*dy)/len:0;t=Math.max(0,Math.min(1,t));
-    const d=Math.hypot(ax+t*dx,ay+t*dy),score=d+(i<lastIdx-5?40:0);   // préfère avancer (boucles, allers-retours)
-    if(score<best){best=score;realOff=d;bi=i;bt=t}
-  }
-  lastIdx=Math.max(lastIdx,bi);
-  const done=active.cum[bi]+bt*(active.cum[bi+1]-active.cum[bi]),rem=Math.max(0,active.total-done),u=U();
+  const L2=active.line,cum=active.cum,n=L2.length,k=Math.cos(pt.lat*Math.PI/180);
+  // Sens de déplacement réel (sur les ~25 derniers mètres), pour ne pas confondre l'aller et le retour
+  let mv=null;
+  if(ride&&ride.pts.length>2){for(let j=ride.pts.length-2;j>=0;j--){const q=ride.pts[j],dq=hav({lat:q[0],lon:q[1]},pt);if(dq>=25){mv=bearing({lat:q[0],lon:q[1]},pt);break}if(ride.pts.length-j>60)break}}
+  const near=(a,b)=>{let r={s:Infinity,d:Infinity,i:a,t:0};
+    for(let i=Math.max(0,a);i<=Math.min(n-2,b);i++){
+      const ax=(L2[i][1]-pt.lon)*111320*k,ay=(L2[i][0]-pt.lat)*110540,bx=(L2[i+1][1]-pt.lon)*111320*k,by=(L2[i+1][0]-pt.lat)*110540;
+      const dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;let t=len?-(ax*dx+ay*dy)/len:0;t=Math.max(0,Math.min(1,t));
+      const d=Math.hypot(ax+t*dx,ay+t*dy);let sc=d;
+      if(mv!=null&&len>4){const sb=(Math.atan2(dx,dy)*180/Math.PI+360)%360;if(Math.abs(angDiff(sb,mv))>110)sc+=80}   // segment pris à contresens : pénalité
+      if(sc<r.s)r={s:sc,d,i,t};
+    }return r};
+  const segAt=dd=>{let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(cum[m]<=dd)lo=m;else hi=m}return lo};
+  // 1) on cherche d'abord autour de l'endroit où l'on en est (un peu derrière, et devant selon la vitesse)
+  const d0=active.done||0,ahead=Math.max(400,(ride&&ride.cur?ride.cur/3.6:6)*20+250);
+  let best=near(segAt(Math.max(0,d0-150)),segAt(d0+ahead)+1);
+  // 2) loin du tracé dans cette zone : on regarde tout le parcours, mais on ne « saute » qu'après 3 confirmations
+  if(best.d>60){
+    const g=near(0,n-2);
+    if(g.s<best.s-20){
+      active.cand=active.cand&&Math.abs(cum[active.cand.i]-cum[g.i])<120?{i:g.i,c:active.cand.c+1}:{i:g.i,c:1};
+      if(active.cand.c>=3){best=g;active.cand=null}
+    }else active.cand=null;
+  }else active.cand=null;
+  const bi=best.i,bt=best.t,realOff=best.d;
+  const done=cum[bi]+bt*(cum[bi+1]-cum[bi]),rem=Math.max(0,active.total-done),u=U();
   $("rRem").textContent=f2(rem/1000*u.d)+" "+u.dl;
   active.done=done;active.off=realOff;
   const tb=$("turn");tb.hidden=false;
@@ -1876,7 +1892,7 @@ function browserName(){const u=navigator.userAgent,m=u.match(/(Firefox|SamsungBr
 function diagLines(){
   const age=diag.lastAt?Math.round((Date.now()-diag.lastAt)/1000):null;
   return[
-    ["Version","14 du 24 décembre 2026"],
+    ["Version","15 du 29 décembre 2026"],
     ["Navigateur",browserName()],
     ["Autorisation position",{granted:"accordée",prompt:"à demander",denied:"refusée"}[diagPerm]||"inconnue"],
     ["Positions reçues",diag.n+(diag.poll?" (dont "+diag.poll+" par relance)":"")],
